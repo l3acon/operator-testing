@@ -1,0 +1,13 @@
+---
+- name: just do an ls on /etc/
+  hosts: localhost
+  tasks:
+    - name: find things in /etc/
+      ansible.builtin.find:
+        paths: /etc/
+        patterns: '*.txt'
+      register: etc_txt
+
+    - name: debug
+      ansible.builtin.debug:
+        msg: "{{ etc_txt.files | map(attribute='path') }}"
