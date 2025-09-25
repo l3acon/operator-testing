@@ -1,0 +1,43 @@
+---
+- name: Build ConfigMap and patch AAP CR
+  hosts: localhost
+  vars:
+    CustomResource:
+      apiVersion: automationcontroller.ansible.com/v1beta1
+      kind: AutomationController
+      metadata:
+        name: aap-controller
+      spec:
+        extra_volumes: |
+          - name: etc-tmp-file
+            configMap:
+              defaultMode: 420
+              name: etc-tmp-file
+              items:
+                - key: thing.txt
+                  path: /etc/thing.txt
+    ConfigMap:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: etc-tmp-file
+      data:
+        thing.txt: |
+          This is thing.
+      
+  tasks:
+    - name: Build configmap
+      redhat.openshift.k8s:
+        wait: true
+        state: present
+        namespace: aap
+        definition: "{{ ConfigMap }}"
+
+    - name: Patch CR
+      redhat.openshift.k8s:
+        wait: true
+        state: patched
+        namespace: aap
+        definition: "{{ CustomResource }}"
+
+

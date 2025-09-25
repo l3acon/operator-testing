@@ -1,0 +1,94 @@
+---
+- name: Create PVC and Populate with a File
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    k8s_namespace: "aap"
+    pvc_name: "etc-thing-txt"
+    helper_pod_name: "pvc-helper-pod"
+    local_file_path: "{{ playbook_dir }}/thing.txt"
+    remote_file_path: "/etc/thing.txt" # Path inside the pod/pvc
+    pvc_storage_size: "1Gi"
+
+    aap_cr:
+      apiVersion: automationcontroller.ansible.com/v1beta1
+      kind: AutomationController
+      metadata:
+        name: aap-controller
+      spec:
+        ee_extra_volume_mounts: |
+          - name: {{ pvc_name }}
+            mountPath: /etc/thing.txt
+            subPath: thing.txt
+          
+  tasks:
+    - name: "Create the PersistentVolumeClaim"
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata:
+            name: "{{ pvc_name }}"
+            namespace: "{{ k8s_namespace }}"
+          spec:
+            accessModes:
+              - ReadWriteOnce
+            resources:
+              requests:
+                storage: "{{ pvc_storage_size }}"
+
+    - name: "Create a helper pod to mount the PVC"
+      kubernetes.core.k8s:
+        state: present
+        definition:
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: "{{ helper_pod_name }}"
+            namespace: "{{ k8s_namespace }}"
+          spec:
+            volumes:
+              - name: my-storage
+                persistentVolumeClaim:
+                  claimName: "{{ pvc_name }}"
+            containers:
+              - name: helper-container
+                image: busybox:1.36
+                # Keep the pod running while we copy the file
+                command: ["/bin/sh", "-c", "sleep 3600"]
+                volumeMounts:
+                  - mountPath: "/data" # This is where the PVC is mounted
+                    name: my-storage
+        # Wait until the pod is running before trying to copy
+        wait: yes
+        wait_condition:
+          type: Ready
+          status: "True"
+        wait_timeout: 120
+
+    - name: "Copy the local file to the pod's mounted volume"
+      kubernetes.core.k8s_cp:
+        namespace: "{{ k8s_namespace }}"
+        pod: "{{ helper_pod_name }}"
+        local_path: "{{ local_file_path }}"
+        remote_path: "{{ remote_file_path }}"
+
+    - name: "CLEANUP | Delete the helper pod"
+      kubernetes.core.k8s:
+        state: absent
+        kind: Pod
+        name: "{{ helper_pod_name }}"
+        namespace: "{{ k8s_namespace }}"
+
+    - name: "Patch AAP CR to include volume"
+      redhat.openshift.k8s:
+        wait: true
+        state: patched
+        namespace: aap
+        definition: "{{ aap_cr }}"
+
+
+
