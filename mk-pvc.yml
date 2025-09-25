@@ -60,7 +60,8 @@
                 # Keep the pod running while we copy the file
                 command: ["/bin/sh", "-c", "sleep 3600"]
                 volumeMounts:
-                  - mountPath: "/data" # This is where the PVC is mounted
+                  - mountPath: "/etc/thing.txt" # This is where the PVC is mounted
+                    subPath: thing.txt
                     name: my-storage
         # Wait until the pod is running before trying to copy
         wait: yes
